@@ -11,6 +11,11 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html')
+      },
+      output: {
+        manualChunks: {
+          monaco: ['monaco-editor']
+        }
       }
     }
   },
@@ -22,5 +27,11 @@ export default defineConfig({
     alias: {
       '@': resolve(__dirname, 'src')
     }
+  },
+  optimizeDeps: {
+    include: ['monaco-editor']
+  },
+  define: {
+    global: 'globalThis'
   }
 })

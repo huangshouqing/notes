@@ -21,11 +21,14 @@
         :has-repo="isGitRepo"
         :has-changes="changedFiles.length > 0"
         :change-count="changedFiles.length"
+        :modified-files="modifiedFiles"
         @select-file="handleSelectFile"
         @new-file="handleNewFile"
         @new-folder="handleNewFolder"
         @delete-file="handleDeleteFile"
         @rename-file="handleRenameFile"
+        @new-file-in-folder="handleNewFileInFolder"
+        @new-folder-in-folder="handleNewFolderInFolder"
         @git-pull="handleGitPull"
         @git-commit="handleGitCommit"
         @git-push="handleGitPush"
@@ -86,6 +89,12 @@
       :changed-files="changedFiles"
       @commit-success="handleCommitSuccess"
     />
+    
+    <CreateDialog
+      v-model:visible="createDialogVisible"
+      :is-folder="createDialogIsFolder"
+      @confirm="handleCreateConfirm"
+    />
   </div>
 </template>
 
@@ -104,6 +113,7 @@ import StatusBar from './components/StatusBar.vue'
 import CreateProjectDialog from './components/CreateProjectDialog.vue'
 import ImportDialog from './components/ImportDialog.vue'
 import CommitDialog from './components/CommitDialog.vue'
+import CreateDialog from './components/CreateDialog.vue'
 
 // Store
 const appStore = useAppStore()
@@ -122,9 +132,13 @@ const wordCount = ref(0)
 const createProjectDialogVisible = ref(false)
 const importDialogVisible = ref(false)
 const commitDialogVisible = ref(false)
+const createDialogVisible = ref(false)
+const createDialogIsFolder = ref(false)
+const createTargetPath = ref('') // 目标文件夹路径
 const changedFiles = ref([])
 const recentFolders = ref([])
 const isGitRepo = ref(false)
+const modifiedFiles = ref(new Set()) // 跟踪修改的文件路径
 
 // 事件处理
 const handleCreateProject = () => {
@@ -222,6 +236,11 @@ const handleSaveFile = async () => {
         }
       }
       
+      // 从修改文件列表中移除（清除文件树高亮）
+      if (currentFile.value) {
+        modifiedFiles.value.delete(currentFile.value.path)
+      }
+      
       fileStatus.value = '已保存'
       setTimeout(() => {
         fileStatus.value = '就绪'
@@ -315,6 +334,11 @@ const handleContentChange = (content) => {
     }
   }
   
+  // 添加到修改文件列表（用于文件树高亮）
+  if (currentFile.value) {
+    modifiedFiles.value.add(currentFile.value.path)
+  }
+  
   fileStatus.value = '已修改'
 }
 
@@ -406,44 +430,96 @@ const loadRecentFolders = () => {
 }
 
 // 新建文件
-const handleNewFile = async () => {
+const handleNewFile = () => {
   if (!appStore.repoPath) return
-  
-  const fileName = prompt('请输入文件名（包含扩展名）:', 'untitled.md')
-  if (!fileName) return
-  
-  try {
-    const filePath = `${appStore.repoPath}/${fileName}`
-    const result = await window.electronAPI.writeFile(filePath, '# ' + fileName.replace('.md', '') + '\n\n开始编写内容...')
-    
-    if (result.success) {
-      handleRefreshTree()
-      fileStatus.value = '文件已创建'
-    }
-  } catch (error) {
-    console.error('创建文件失败:', error)
-    fileStatus.value = '创建文件失败'
-  }
+  createTargetPath.value = appStore.repoPath
+  createDialogIsFolder.value = false
+  createDialogVisible.value = true
 }
 
 // 新建文件夹
-const handleNewFolder = async () => {
+const handleNewFolder = () => {
   if (!appStore.repoPath) return
-  
-  const folderName = prompt('请输入文件夹名称:')
-  if (!folderName) return
+  createTargetPath.value = appStore.repoPath
+  createDialogIsFolder.value = true
+  createDialogVisible.value = true
+}
+
+// 在指定文件夹中新建文件
+const handleNewFileInFolder = (folderPath) => {
+  createTargetPath.value = folderPath
+  createDialogIsFolder.value = false
+  createDialogVisible.value = true
+}
+
+// 在指定文件夹中新建文件夹
+const handleNewFolderInFolder = (folderPath) => {
+  createTargetPath.value = folderPath
+  createDialogIsFolder.value = true
+  createDialogVisible.value = true
+}
+
+// 处理创建确认
+const handleCreateConfirm = async (data) => {
+  if (!createTargetPath.value) return
   
   try {
-    const result = await window.electronAPI.createFolder(`${appStore.repoPath}/${folderName}`)
-    
-    if (result.success) {
-      handleRefreshTree()
-      fileStatus.value = '文件夹已创建'
+    if (data.isFolder) {
+      // 创建文件夹
+      const folderPath = `${createTargetPath.value}/${data.name}`
+      const result = await window.electronAPI.createFolder(folderPath)
+      
+      if (result.success) {
+        await handleRefreshTree()
+        fileStatus.value = '文件夹已创建'
+      } else {
+        fileStatus.value = '创建文件夹失败'
+        console.error('创建文件夹失败:', result.error)
+      }
+    } else {
+      // 创建文件
+      const filePath = `${createTargetPath.value}/${data.name}`
+      let content = ''
+      
+      // 根据文件类型生成默认内容
+      if (data.name.endsWith('.md')) {
+        const title = data.name.replace('.md', '')
+        content = `# ${title}\n\n开始编写内容...`
+      } else if (data.name.endsWith('.js')) {
+        content = `// ${data.name}\n\nconsole.log('Hello World');`
+      } else if (data.name.endsWith('.json')) {
+        content = `{\n  "name": "${data.name.replace('.json', '')}"\n}`
+      } else {
+        content = `// ${data.name}\n\n`
+      }
+      
+      const result = await window.electronAPI.writeFile(filePath, content)
+      
+      if (result.success) {
+        await handleRefreshTree()
+        fileStatus.value = '文件已创建'
+        
+        // 自动打开新创建的文件（如果是markdown文件）
+        if (data.name.endsWith('.md')) {
+          const newFile = {
+            name: data.name,
+            path: filePath,
+            type: 'file'
+          }
+          await handleSelectFile(newFile)
+        }
+      } else {
+        fileStatus.value = '创建文件失败'
+        console.error('创建文件失败:', result.error)
+      }
     }
   } catch (error) {
-    console.error('创建文件夹失败:', error)
-    fileStatus.value = '创建文件夹失败'
+    console.error('创建失败:', error)
+    fileStatus.value = data.isFolder ? '创建文件夹失败' : '创建文件失败'
   }
+  
+  // 清理目标路径
+  createTargetPath.value = ''
 }
 
 // 删除文件

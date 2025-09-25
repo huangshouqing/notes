@@ -57,9 +57,12 @@
         :key="node.path"
         :node="node"
         :current-file="currentFile"
+        :modified-files="modifiedFiles"
         @select-file="$emit('select-file', $event)"
         @delete-file="$emit('delete-file', $event)"
         @rename-file="$emit('rename-file', $event)"
+        @new-file-in-folder="$emit('new-file-in-folder', $event)"
+        @new-folder-in-folder="$emit('new-folder-in-folder', $event)"
       />
     </div>
   </div>
@@ -96,6 +99,10 @@ defineProps({
   changeCount: {
     type: Number,
     default: 0
+  },
+  modifiedFiles: {
+    type: Set,
+    default: () => new Set()
   }
 })
 
@@ -106,6 +113,8 @@ defineEmits([
   'new-folder', 
   'delete-file', 
   'rename-file',
+  'new-file-in-folder',
+  'new-folder-in-folder',
   'git-pull', 
   'git-commit', 
   'git-push'

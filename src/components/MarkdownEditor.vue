@@ -10,7 +10,6 @@
         <div class="editor-title">
           <FileTextIcon class="file-icon" size="16" />
           <span>{{ file?.name || 'Untitled' }}</span>
-          <span v-if="isModified" class="modified-indicator">●</span>
         </div>
         <div class="editor-controls">
           <div class="view-mode-buttons">
@@ -39,9 +38,9 @@
               <EyeIcon size="16" />
             </button>
           </div>
-          <button class="btn-icon" title="全屏编辑" @click="toggleFullscreen">
+          <!-- <button class="btn-icon" title="全屏编辑" @click="toggleFullscreen">
             <component :is="isFullscreen ? MinimizeIcon : MaximizeIcon" size="16" />
-          </button>
+          </button> -->
         </div>
       </div>
       <div ref="editorContainer" class="editor-container"></div>
@@ -97,7 +96,6 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch, computed, nextTick } from 'vue'
 import { marked } from 'marked'
-import hljs from 'highlight.js'
 import { 
   FileTextIcon, 
   EditIcon, 
@@ -109,6 +107,9 @@ import {
   UnlockIcon,
   DownloadIcon
 } from 'lucide-vue-next'
+
+// Monaco Editor
+import * as monaco from 'monaco-editor'
 
 // Props
 const props = defineProps({
@@ -137,131 +138,147 @@ const isModified = ref(false)
 const isFullscreen = ref(false)
 const syncScroll = ref(true)
 const viewMode = ref('split') // 'edit' | 'split' | 'preview'
-let scrollDisposable = null // 滚动监听器的清理函数
-let renderTimer = null // 防抖渲染定时器
-
-// 渲染状态
+const isSettingValue = ref(false) // 标志位：防止setValue时触发修改状态
+// 简单的渲染状态
 const renderedHtml = ref('<div class="empty-preview">开始编写Markdown内容...</div>')
-const isRendering = ref(false)
 
 // 计算属性
 const showEditor = computed(() => viewMode.value !== 'preview')
 const showPreview = computed(() => viewMode.value !== 'edit')
 
-// 配置Marked（只需要配置一次）
+// 简化Marked配置 - 移除可能导致性能问题的代码高亮
 marked.setOptions({
-  highlight: function(code, lang) {
-    if (lang && hljs.getLanguage(lang)) {
-      try {
-        return hljs.highlight(code, { language: lang }).value
-      } catch (err) {
-        console.error('代码高亮错误:', err)
-      }
-    }
-    return hljs.highlightAuto(code).value
-  },
   breaks: true,
   gfm: true,
   headerIds: false,
   mangle: false
 })
 
-// 防抖渲染函数
+// 超简单直接渲染函数
 const renderMarkdown = (content) => {
-  if (renderTimer) {
-    clearTimeout(renderTimer)
+  if (!content) {
+    renderedHtml.value = '<div class="empty-preview">开始编写Markdown内容...</div>'
+    return
   }
   
-  renderTimer = setTimeout(() => {
-    if (!content) {
-      renderedHtml.value = '<div class="empty-preview">开始编写Markdown内容...</div>'
-      return
-    }
-    
-    isRendering.value = true
-    
-    try {
-      // 使用requestIdleCallback优化渲染时机
-      if (window.requestIdleCallback) {
-        requestIdleCallback(() => {
-          renderedHtml.value = marked(content)
-          isRendering.value = false
-        })
-      } else {
-        setTimeout(() => {
-          renderedHtml.value = marked(content)
-          isRendering.value = false
-        }, 0)
-      }
-    } catch (error) {
-      console.error('Markdown渲染错误:', error)
-      renderedHtml.value = '<div class="error-preview">Markdown渲染出错</div>'
-      isRendering.value = false
-    }
-  }, 300) // 300ms防抖延迟
+  try {
+    // 直接同步渲染，一步到位
+    renderedHtml.value = marked(content)
+  } catch (error) {
+    console.error('Markdown渲染错误:', error)
+    renderedHtml.value = '<div class="error-preview">Markdown渲染出错</div>'
+  }
 }
 
 // 方法
 const initMonacoEditor = async () => {
   if (!editorContainer.value) return
 
+  // 使用VSCode的Monaco Editor
+  await createMonacoEditor()
+}
+
+const createMonacoEditor = async () => {
+  if (!editorContainer.value) return
+
   try {
-    // 使用AMD加载器加载Monaco Editor
-    require.config({ 
-      paths: { 
-        'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs' 
+    // 禁用Monaco Editor的worker，简化配置
+    self.MonacoEnvironment = {
+      getWorker: () => null
+    }
+
+    // 创建Monaco编辑器实例
+    const editor = monaco.editor.create(editorContainer.value, {
+      value: props.content || '',
+      language: 'markdown',
+      theme: 'vs',
+      fontSize: 14,
+      fontFamily: '"JetBrains Mono", "Fira Code", "Source Code Pro", Menlo, Monaco, Consolas, "Courier New", monospace',
+      lineHeight: 1.6,
+      wordWrap: 'on',
+      wordWrapColumn: 120,
+      // 核心性能设置
+      minimap: { enabled: false },
+      scrollBeyondLastLine: false,
+      automaticLayout: true,
+      smoothScrolling: true,
+      cursorBlinking: 'smooth',
+      cursorSmoothCaretAnimation: 'on',
+      // 渲染优化
+      renderLineHighlight: 'line',
+      renderWhitespace: 'none',
+      renderControlCharacters: false,
+      // 滚动优化
+      scrollbar: {
+        vertical: 'auto',
+        horizontal: 'auto',
+        verticalScrollbarSize: 8,
+        horizontalScrollbarSize: 8
+      },
+      // 其他优化
+      contextmenu: true,
+      mouseWheelZoom: false,
+      multiCursorModifier: 'alt',
+      quickSuggestions: false,
+      suggestOnTriggerCharacters: false,
+      acceptSuggestionOnEnter: 'off',
+      tabCompletion: 'off',
+      wordBasedSuggestions: 'off',
+      // 性能相关
+      disableLayerHinting: false,
+      disableMonospaceOptimizations: false,
+      hideCursorInOverviewRuler: false
+    })
+
+    // 监听内容变化
+    editor.onDidChangeModelContent(() => {
+      // 如果正在设置值，不触发修改状态
+      if (isSettingValue.value) return
+      
+      const value = editor.getValue()
+      isModified.value = value !== props.content
+      emit('content-change', value)
+      renderMarkdown(value)
+    })
+
+    // 监听滚动变化
+    editor.onDidScrollChange(() => {
+      if (syncScroll.value) {
+        syncPreviewScroll()
       }
     })
 
-    return new Promise((resolve) => {
-      require(['vs/editor/editor.main'], () => {
-        if (!editorContainer.value) return
-
-        monacoEditor.value = monaco.editor.create(editorContainer.value, {
-          value: props.content,
-          language: 'markdown',
-          theme: 'vs-light',
-          fontSize: 14,
-          lineHeight: 1.6,
-          wordWrap: 'on',
-          minimap: { enabled: false },
-          scrollBeyondLastLine: false,
-          automaticLayout: true,
-          renderLineHighlight: 'line',
-          scrollbar: {
-            vertical: 'auto',
-            horizontal: 'auto'
-          },
-          contextmenu: true,
-          mouseWheelZoom: true
-        })
-
-        // 监听内容变化
-        monacoEditor.value.onDidChangeModelContent(() => {
-          const value = monacoEditor.value.getValue()
-          isModified.value = value !== props.content
-          emit('content-change', value)
-        })
-
-        // 添加保存快捷键 Ctrl+S
-        monacoEditor.value.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-          // 触发父组件的保存事件
-          emit('save-file')
-        })
-
-        // 同步滚动
-        if (syncScroll.value) {
-          monacoEditor.value.onDidScrollChange(() => {
-            syncPreviewScroll()
-          })
-        }
-
-        resolve()
-      })
+    // 添加保存快捷键
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      emit('save-file')
     })
+
+    // 存储编辑器引用
+    monacoEditor.value = {
+      editor: editor,
+      getValue: () => editor.getValue(),
+      setValue: (value) => {
+        isSettingValue.value = true
+        editor.setValue(value || '')
+        nextTick(() => {
+          isSettingValue.value = false
+        })
+      },
+      getScrollTop: () => editor.getScrollTop(),
+      getScrollHeight: () => editor.getScrollHeight(),
+      getClientHeight: () => {
+        const layoutInfo = editor.getLayoutInfo()
+        return layoutInfo.height
+      },
+      dispose: () => {
+        editor.dispose()
+      }
+    }
+
+    console.log('Monaco编辑器创建成功')
   } catch (error) {
-    console.error('Monaco Editor初始化失败:', error)
-    // 降级到简单textarea
+    console.error('Monaco编辑器创建失败:', error)
+    // 如果Monaco创建失败，回退到简单编辑器
     createFallbackEditor()
   }
 }
@@ -270,7 +287,7 @@ const createFallbackEditor = () => {
   if (!editorContainer.value) return
 
   const textarea = document.createElement('textarea')
-  textarea.value = props.content
+  textarea.value = props.content || ''
   textarea.style.cssText = `
     width: 100%;
     height: 100%;
@@ -282,12 +299,34 @@ const createFallbackEditor = () => {
     line-height: 1.6;
     padding: 16px;
     background: #ffffff;
+    tab-size: 2;
   `
 
   textarea.addEventListener('input', (e) => {
-    isModified.value = e.target.value !== props.content
-    emit('content-change', e.target.value)
+    // 如果正在设置值，不触发修改状态
+    if (isSettingValue.value) return
+    
+    const newValue = e.target.value
+    isModified.value = newValue !== props.content
+    emit('content-change', newValue)
+    renderMarkdown(newValue)
   })
+
+  monacoEditor.value = {
+    element: textarea,
+    getValue: () => textarea.value,
+    setValue: (value) => { 
+      isSettingValue.value = true
+      textarea.value = value || ''
+      nextTick(() => {
+        isSettingValue.value = false
+      })
+    },
+    getScrollTop: () => textarea.scrollTop,
+    getScrollHeight: () => textarea.scrollHeight,
+    getClientHeight: () => textarea.clientHeight,
+    dispose: () => { if (textarea.parentNode) textarea.parentNode.removeChild(textarea) }
+  }
 
   editorContainer.value.appendChild(textarea)
 }
@@ -298,9 +337,21 @@ const syncPreviewScroll = () => {
   const editor = monacoEditor.value
   const preview = previewContainer.value
 
-  const scrollTop = editor.getScrollTop()
-  const scrollHeight = editor.getScrollHeight()
-  const clientHeight = editor.getLayoutInfo().height
+  let scrollTop, scrollHeight, clientHeight
+
+  // Monaco Editor API
+  if (editor.editor) {
+    scrollTop = editor.editor.getScrollTop()
+    scrollHeight = editor.editor.getScrollHeight()
+    const layoutInfo = editor.editor.getLayoutInfo()
+    clientHeight = layoutInfo.height
+  }
+  // 回退编辑器API
+  else {
+    scrollTop = editor.getScrollTop()
+    scrollHeight = editor.getScrollHeight()
+    clientHeight = editor.getClientHeight()
+  }
 
   // 避免除零错误
   if (scrollHeight <= clientHeight) return
@@ -315,24 +366,12 @@ const syncPreviewScroll = () => {
 }
 
 const setupScrollSync = () => {
-  // 清理旧的监听器
-  if (scrollDisposable) {
-    scrollDisposable.dispose()
-    scrollDisposable = null
-  }
-  
-  if (syncScroll.value && monacoEditor.value) {
-    scrollDisposable = monacoEditor.value.onDidScrollChange(() => {
-      requestAnimationFrame(() => {
-        syncPreviewScroll()
-      })
-    })
-  }
+  // 新的简化编辑器直接在textarea上监听滚动事件
+  // 不需要额外的设置
 }
 
 const toggleSyncScroll = () => {
   syncScroll.value = !syncScroll.value
-  setupScrollSync()
 }
 
 const toggleFullscreen = () => {
@@ -390,19 +429,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  // 清理防抖定时器
-  if (renderTimer) {
-    clearTimeout(renderTimer)
-    renderTimer = null
-  }
-  
-  // 清理滚动监听器
-  if (scrollDisposable) {
-    scrollDisposable.dispose()
-    scrollDisposable = null
-  }
-  
-  // 清理Monaco编辑器
+  // 清理编辑器
   if (monacoEditor.value) {
     monacoEditor.value.dispose()
     monacoEditor.value = null
@@ -511,12 +538,6 @@ watch(() => props.file, () => {
   font-size: 14px;
 }
 
-.modified-indicator {
-  color: #fb8500;
-  margin-left: 8px;
-  font-size: 16px;
-}
-
 .editor-controls,
 .preview-controls {
   display: flex;
@@ -539,6 +560,75 @@ watch(() => props.file, () => {
   background: #ffffff;
 }
 
+/* Monaco编辑器样式 */
+.editor-container :deep(.monaco-editor) {
+  height: 100% !important;
+}
+
+.editor-container :deep(.monaco-scrollable-element > .scrollbar) {
+  width: 8px !important;
+  height: 8px !important;
+}
+
+.editor-container :deep(.monaco-scrollable-element > .scrollbar > .slider) {
+  background: #cbd5e1 !important;
+  border-radius: 4px !important;
+}
+
+.editor-container :deep(.monaco-scrollable-element > .scrollbar > .slider:hover) {
+  background: #94a3b8 !important;
+}
+
+.editor-container :deep(.monaco-editor .scroll-decoration) {
+  box-shadow: none !important;
+}
+
+.editor-container :deep(.monaco-editor .margin) {
+  background: #ffffff !important;
+}
+
+.editor-container :deep(.monaco-editor .monaco-editor-background) {
+  background: #ffffff !important;
+}
+
+.editor-container :deep(.monaco-editor .view-lines) {
+  line-height: 1.6 !important;
+}
+
+.editor-container :deep(.monaco-editor .current-line) {
+  background: rgba(59, 130, 246, 0.1) !important;
+}
+
+.editor-container :deep(.monaco-editor .selected-text) {
+  background: rgba(59, 130, 246, 0.2) !important;
+}
+
+/* 回退编辑器样式 */
+.editor-container :deep(textarea) {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f1f5f9;
+}
+
+.editor-container :deep(textarea::-webkit-scrollbar) {
+  width: 8px;
+  height: 8px;
+}
+
+.editor-container :deep(textarea::-webkit-scrollbar-track) {
+  background: #f1f5f9;
+  border-radius: 4px;
+}
+
+.editor-container :deep(textarea::-webkit-scrollbar-thumb) {
+  background: #cbd5e1;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.editor-container :deep(textarea::-webkit-scrollbar-thumb:hover) {
+  background: #94a3b8;
+}
+
 .preview-panel {
   border-left: 1px solid #d0d7de;
   background: #ffffff;
@@ -552,6 +642,29 @@ watch(() => props.file, () => {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen", "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif;
   color: #2e3440;
   font-size: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f1f5f9;
+}
+
+/* 预览面板滚动条样式 */
+.preview-content::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.preview-content::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 4px;
+}
+
+.preview-content::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.preview-content::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
 }
 
 /* 掘金风格 Markdown 样式 */

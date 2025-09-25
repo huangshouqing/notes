@@ -5,7 +5,8 @@
       :class="{ 
         'is-active': isActive,
         'is-directory': node.type === 'directory',
-        'is-file': node.type === 'file'
+        'is-file': node.type === 'file',
+        'is-modified': isModified
       }"
       @click="handleClick"
       @dblclick="handleDoubleClick"
@@ -39,15 +40,34 @@
         :key="child.path"
         :node="child"
         :current-file="currentFile"
+        :modified-files="modifiedFiles"
         :level="level + 1"
         @select-file="$emit('select-file', $event)"
+        @delete-file="$emit('delete-file', $event)"
+        @rename-file="$emit('rename-file', $event)"
+        @new-file-in-folder="$emit('new-file-in-folder', $event)"
+        @new-folder-in-folder="$emit('new-folder-in-folder', $event)"
       />
     </div>
+
+    <!-- 右键菜单 -->
+    <ContextMenu
+      :visible="contextMenuVisible"
+      :x="contextMenuX"
+      :y="contextMenuY"
+      :target="props.node"
+      @close="contextMenuVisible = false"
+      @new-file="handleNewFile"
+      @new-folder="handleNewFolder"
+      @rename="handleRename"
+      @delete="handleDelete"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, computed } from 'vue'
+import ContextMenu from './ContextMenu.vue'
 import { 
   ChevronRightIcon,
   FolderIcon,
@@ -74,11 +94,18 @@ const props = defineProps({
   level: {
     type: Number,
     default: 0
+  },
+  modifiedFiles: {
+    type: Set,
+    default: () => new Set()
   }
 })
 
 // 响应式数据
 const isExpanded = ref(props.level < 2) // 默认展开前两层
+const contextMenuVisible = ref(false)
+const contextMenuX = ref(0)
+const contextMenuY = ref(0)
 
 // 计算属性
 const isActive = computed(() => {
@@ -86,8 +113,8 @@ const isActive = computed(() => {
 })
 
 const isModified = computed(() => {
-  // TODO: 从store获取文件修改状态
-  return false
+  // 检查当前文件是否在修改文件列表中
+  return props.node.type === 'file' && props.modifiedFiles.has(props.node.path)
 })
 
 // 方法
@@ -127,7 +154,7 @@ const toggleExpanded = () => {
 }
 
 // Emits
-const emit = defineEmits(['select-file', 'delete-file', 'rename-file'])
+const emit = defineEmits(['select-file', 'delete-file', 'rename-file', 'new-file-in-folder', 'new-folder-in-folder'])
 
 const handleClick = () => {
   if (props.node.type === 'directory') {
@@ -145,29 +172,27 @@ const handleDoubleClick = () => {
   }
 }
 
-const showContextMenu = () => {
-  const actions = []
-  
-  if (props.node.type === 'file') {
-    actions.push('重命名', '删除')
-  } else {
-    actions.push('重命名', '删除')
-  }
-  
-  const choice = prompt(`选择操作 (输入数字):\n${actions.map((action, index) => `${index + 1}. ${action}`).join('\n')}`)
-  
-  if (choice) {
-    const index = parseInt(choice) - 1
-    if (index >= 0 && index < actions.length) {
-      const action = actions[index]
-      
-      if (action === '删除') {
-        emit('delete-file', props.node.path)
-      } else if (action === '重命名') {
-        emit('rename-file', props.node.path)
-      }
-    }
-  }
+const showContextMenu = (event) => {
+  contextMenuX.value = event.clientX
+  contextMenuY.value = event.clientY
+  contextMenuVisible.value = true
+}
+
+// 上下文菜单处理方法
+const handleNewFile = (target) => {
+  emit('new-file-in-folder', target.path)
+}
+
+const handleNewFolder = (target) => {
+  emit('new-folder-in-folder', target.path)
+}
+
+const handleRename = (target) => {
+  emit('rename-file', target.path)
+}
+
+const handleDelete = (target) => {
+  emit('delete-file', target.path)
 }
 </script>
 
@@ -253,6 +278,20 @@ const showContextMenu = () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 修改文件的高亮样式 */
+.node-content.is-modified .file-name {
+  color: #fb8500;
+  font-weight: 500;
+}
+
+.node-content.is-modified:not(.is-active) {
+  background-color: rgba(251, 133, 0, 0.1);
+}
+
+.node-content.is-modified .file-icon {
+  color: #fb8500 !important;
 }
 
 .modified-indicator {
