@@ -1,0 +1,74 @@
+{
+  "name": "markdown-git-editor",
+  "version": "1.0.0",
+  "description": "一个集成Git和Markdown编辑功能的桌面应用",
+  "main": "src/main/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && electron-builder",
+    "preview": "vite preview",
+    "build:vue": "vite build",
+    "build:electron": "electron-builder",
+    "electron": "cross-env NODE_ENV=development electron .",
+    "electron:dev": "concurrently \"npm run dev\" \"npm run electron\"",
+    "electron:pack": "npm run build:vue && electron-builder --dir",
+    "electron:dist": "npm run build:vue && electron-builder",
+    "postinstall": "electron-builder install-app-deps"
+  },
+  "keywords": [
+    "electron",
+    "vue",
+    "markdown",
+    "git",
+    "editor",
+    "github",
+    "gitee"
+  ],
+  "author": "AI Assistant",
+  "license": "MIT",
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^4.4.0",
+    "concurrently": "^8.2.2",
+    "cross-env": "^7.0.3",
+    "electron": "^27.0.0",
+    "electron-builder": "^24.6.4",
+    "vite": "^4.5.0",
+    "vite-plugin-electron": "^0.15.5",
+    "vite-plugin-electron-renderer": "^0.14.5",
+    "wait-on": "^7.2.0"
+  },
+  "dependencies": {
+    "chokidar": "^3.5.3",
+    "fs-extra": "^11.1.1",
+    "highlight.js": "^11.8.0",
+    "lucide-vue-next": "^0.292.0",
+    "marked": "^9.1.2",
+    "monaco-editor": "^0.44.0",
+    "pinia": "^2.1.7",
+    "simple-git": "^3.19.1",
+    "vue": "^3.3.8",
+    "vue-router": "^4.2.5"
+  },
+  "build": {
+    "appId": "com.example.markdown-git-editor",
+    "productName": "Markdown Git Editor",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist-electron/**/*",
+      "dist/**/*",
+      "node_modules/**/*"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "linux": {
+      "target": "AppImage"
+    }
+  }
+}
